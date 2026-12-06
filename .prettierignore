@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+.next/
+apps/dashboard/next-env.d.ts
+coverage/
+pnpm-lock.yaml
+PRD.md
+Instructions.md
+complete-task.md
