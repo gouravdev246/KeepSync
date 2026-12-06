@@ -15,7 +15,7 @@ COPY apps/api/package.json ./apps/api/package.json
 COPY apps/dashboard/package.json ./apps/dashboard/package.json
 COPY apps/mobile/package.json ./apps/mobile/package.json
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    NODE_ENV=development pnpm install --prod=false --filter @togethertrack/api... --filter @togethertrack/dashboard... --frozen-lockfile
+    NODE_ENV=development pnpm install --filter @togethertrack/api... --filter @togethertrack/dashboard... --frozen-lockfile
 
 FROM deps AS shared-builder
 COPY tsconfig.base.json tsconfig.json ./
