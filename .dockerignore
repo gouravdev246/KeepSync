@@ -1,0 +1,13 @@
+**/node_modules
+**/.pnpm-store
+**/dist
+**/.next
+**/out
+**/coverage
+**/*.tsbuildinfo
+.git
+.env
+.env.*
+*.log
+apps/mobile/**
+!apps/mobile/package.json

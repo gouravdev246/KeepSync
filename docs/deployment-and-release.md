@@ -111,6 +111,17 @@ Verify dashboard security headers (`X-Content-Type-Options: nosniff`, `X-Frame-O
 
 ---
 
+## 3A. Docker & Dokploy Deployment (`Dockerfile` & `docker-compose.yml`)
+
+TogetherTrack includes a multi-stage [Dockerfile](../Dockerfile) and [docker-compose.yml](../docker-compose.yml) at the repository root:
+
+- **Option A — Dokploy Docker Compose (Recommended):** Point Dokploy's Compose service to `docker-compose.yml`. It starts `mongo`, `api` (target `api`, port `4000`), and `dashboard` (target `dashboard`, port `3000`, talking to `http://api:4000/api/v1` internally). Configure two Traefik Domains in Dokploy:
+  - `app.yourdomain.com` -> `dashboard` container port `3000` (HTTPS)
+  - `api.yourdomain.com` -> `api` container port `4000` (HTTPS)
+- **Option B — Single Dokploy Dockerfile Application:** If you point Dokploy directly to `./Dockerfile` without specifying a stage target, Docker builds the final `all-in-one` stage running both the API (`4000`) and Dashboard (`3000`) via [docker/start-all.mjs](../docker/start-all.mjs). In this mode, set `MONGODB_URI` to MongoDB Atlas or a Dokploy MongoDB Database service and route `3000` (plus `4000` for mobile clients).
+
+---
+
 ## 4. Android Companion App Debug & Release Builds (`apps/mobile`)
 
 ### Required Android Toolchain
