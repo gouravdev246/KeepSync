@@ -1,0 +1,146 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: APK variant to build ('release' = standalone installable APK, 'debug' = Metro dev APK)
+        required: true
+        default: release
+        type: choice
+        options:
+          - release
+          - debug
+
+jobs:
+  android-apk:
+    name: Build TogetherTrack Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 37, Build-Tools 37.0.0, and NDK 27.1.12297006
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;37.0.0" \
+            "ndk;27.1.12297006"
+
+      - name: Setup Gradle 9.4.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+
+      - name: Install workspace dependencies
+        env:
+          MONGOMS_DISABLE_POSTINSTALL: '1'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared workspace packages
+        run: |
+          pnpm --filter @togethertrack/shared-types build
+          pnpm --filter @togethertrack/shared-validation build
+
+      - name: Initialize Gradle wrapper
+        working-directory: apps/mobile/android
+        run: |
+          gradle wrapper --gradle-version 9.4.1
+          chmod +x ./gradlew
+
+      - name: Run Android Kotlin unit tests
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build Release APK (standalone JS + HTTPS enforced)
+        if: ${{ inputs.build_type == 'release' }}
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+
+      - name: Sign Release APK for installation
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          UNSIGNED_APK="apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED_APK="${RUNNER_TEMP}/app-release-aligned.apk"
+          mkdir -p "${RUNNER_TEMP}/apk-out"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            KEYSTORE_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+            OUT_APK="${RUNNER_TEMP}/apk-out/togethertrack-release.apk"
+            SIGNING_MODE="repository release keystore"
+          else
+            KEYSTORE_PATH="${RUNNER_TEMP}/ci-preview.keystore"
+            KEYSTORE_PASS="$(openssl rand -hex 24)"
+            KEY_ALIAS="togethertrack-ci-preview"
+            KEY_PASS="$KEYSTORE_PASS"
+            keytool -genkeypair -noprompt -v \
+              -storetype PKCS12 \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$KEYSTORE_PASS" \
+              -alias "$KEY_ALIAS" \
+              -keypass "$KEY_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -dname "CN=TogetherTrack CI Preview, O=TogetherTrack, C=US"
+            OUT_APK="${RUNNER_TEMP}/apk-out/togethertrack-release-preview.apk"
+            SIGNING_MODE="ephemeral CI preview keystore (uninstall older preview APKs before upgrading)"
+          fi
+
+          "${ANDROID_HOME}/build-tools/37.0.0/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          KEYSTORE_PASS="$KEYSTORE_PASS" KEY_PASS="$KEY_PASS" \
+            "${ANDROID_HOME}/build-tools/37.0.0/apksigner" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass "env:KEYSTORE_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "env:KEY_PASS" \
+              --out "$OUT_APK" \
+              "$ALIGNED_APK"
+          "${ANDROID_HOME}/build-tools/37.0.0/apksigner" verify --verbose "$OUT_APK"
+          echo "Signed APK ready (${SIGNING_MODE}): $OUT_APK"
+
+      - name: Build Debug APK (Metro dev only)
+        if: ${{ inputs.build_type == 'debug' }}
+        working-directory: apps/mobile/android
+        run: |
+          ./gradlew :app:assembleDebug -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+          mkdir -p "${RUNNER_TEMP}/apk-out"
+          cp apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk "${RUNNER_TEMP}/apk-out/togethertrack-debug.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: togethertrack-android-apk
+          path: ${{ runner.temp }}/apk-out/*.apk
+          if-no-files-found: error
+          retention-days: 30
