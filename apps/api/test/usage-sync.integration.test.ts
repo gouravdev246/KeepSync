@@ -66,7 +66,7 @@ function isoTimestampMinutesAgo(minutesAgo: number): string {
 }
 
 describe('Milestone 5 Usage Sync API Integration', () => {
-  let mongod: MongoMemoryServer;
+  let mongod: MongoMemoryServer | undefined;
   let capturedLogs: string[];
   let app: ReturnType<typeof createApp>;
 
@@ -86,7 +86,7 @@ describe('Milestone 5 Usage Sync API Integration', () => {
 
   afterAll(async () => {
     await disconnectFromDatabase();
-    await mongod.stop();
+    await mongod?.stop();
   });
 
   beforeEach(async () => {

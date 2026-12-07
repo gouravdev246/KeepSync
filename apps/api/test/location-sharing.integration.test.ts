@@ -59,7 +59,7 @@ async function registerUser(
 }
 
 describe('Milestone 6 Location Sharing API Integration', () => {
-  let mongod: MongoMemoryServer;
+  let mongod: MongoMemoryServer | undefined;
   let capturedLogs: string[];
   let app: ReturnType<typeof createApp>;
 
@@ -80,7 +80,7 @@ describe('Milestone 6 Location Sharing API Integration', () => {
 
   afterAll(async () => {
     await disconnectFromDatabase();
-    await mongod.stop();
+    await mongod?.stop();
   });
 
   beforeEach(async () => {

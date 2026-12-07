@@ -31,7 +31,7 @@ function createTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 }
 
 describe('API Foundation Integration (MongoMemoryServer + Supertest)', () => {
-  let mongod: MongoMemoryServer;
+  let mongod: MongoMemoryServer | undefined;
   let capturedLogs: string[];
   let app: ReturnType<typeof createApp>;
 
@@ -44,7 +44,7 @@ describe('API Foundation Integration (MongoMemoryServer + Supertest)', () => {
 
   afterAll(async () => {
     await disconnectFromDatabase();
-    await mongod.stop();
+    await mongod?.stop();
   });
 
   beforeEach(async () => {

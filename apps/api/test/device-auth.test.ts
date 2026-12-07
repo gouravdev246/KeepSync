@@ -11,7 +11,7 @@ import { UserRepository } from '../src/repositories/user.repository.js';
 import { DeviceAuthorizationService } from '../src/services/deviceAuth.service.js';
 
 describe('DeviceAuthorizationService', () => {
-  let mongod: MongoMemoryServer;
+  let mongod: MongoMemoryServer | undefined;
   const userRepo = new UserRepository();
   const deviceRepo = new DeviceRepository();
   const shareRepo = new DeviceShareRepository();
@@ -29,7 +29,7 @@ describe('DeviceAuthorizationService', () => {
 
   afterAll(async () => {
     await disconnectFromDatabase();
-    await mongod.stop();
+    await mongod?.stop();
   });
 
   beforeEach(async () => {
