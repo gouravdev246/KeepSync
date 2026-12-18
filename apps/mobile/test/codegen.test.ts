@@ -77,9 +77,24 @@ describe('React Native TurboModule Codegen specs', () => {
     expect(syncSpec).toContain(
       'public abstract void configureSyncSession(String apiBaseUrl, String deviceId, String accessToken, String refreshToken, Promise promise);',
     );
+    expect(syncSpec).toContain(
+      'public abstract void saveSyncSession(String apiBaseUrl, String deviceId, String accessToken, String refreshToken, Promise promise);',
+    );
+    expect(syncSpec).toContain('public abstract void getSyncSession(Promise promise);');
+    expect(syncSpec).toContain('public abstract void refreshSyncSession(Promise promise);');
+    expect(syncSpec).toContain(
+      'public abstract void setAutoSyncEnabled(boolean enabled, Promise promise);',
+    );
+    expect(syncSpec).toContain(
+      'public abstract void isBatteryOptimizationIgnored(Promise promise);',
+    );
+    expect(syncSpec).toContain(
+      'public abstract void openBatteryOptimizationSettings(Promise promise);',
+    );
     expect(syncSpec).toContain('public abstract void triggerOpportunisticSync(Promise promise);');
     expect(syncSpec).toContain('public abstract void getSyncStatus(Promise promise);');
     expect(syncSpec).toContain('public abstract void clearSyncState(Promise promise);');
+    expect(syncSpec).toContain('public abstract void clearAccountSession(Promise promise);');
 
     const locationSchema = parser.parseFile(path.resolve('src/specs/NativeLocationSharing.ts'));
     const locationJavaFiles = allGenerators.generateModuleJavaSpec(

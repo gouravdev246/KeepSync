@@ -44,6 +44,7 @@ export type {
   PairingAcceptResponse,
   PairingCodeResponse,
   RegisterDeviceRequest,
+  UpdateDeviceBatteryRequest,
   UpdateDeviceRequest,
   UpdateDeviceShareRequest,
 } from './device.js';

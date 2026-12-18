@@ -3,6 +3,7 @@ package com.togethertrack.mobile.sync
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.togethertrack.mobile.location.LocationApiUploader
 import com.togethertrack.mobile.usagestats.ConsentPreferencesStore
 import com.togethertrack.mobile.usagestats.UsageAccessChecker
 import com.togethertrack.mobile.usagestats.UsageAccessPermissionStatus
@@ -12,85 +13,110 @@ import java.io.IOException
 
 object UsageSyncRunner {
 
-  fun runSyncPass(context: Context): Int {
+  private val runLock = Any()
+
+  fun runSyncPass(context: Context): Int = synchronized(runLock) {
     val nowMs = System.currentTimeMillis()
     val nowIso = UsageTimeUtils.formatUtcIso(nowMs)
     val meta = UsageSyncVaultStore.loadMetadata(context)
 
     val consent = ConsentPreferencesStore.load(context)
-    if (consent.disclosureAcceptedAt == null || !consent.usageSharingEnabled || consent.sharingPaused) {
+    if (
+      consent.disclosureAcceptedAt == null ||
+        consent.sharingPaused ||
+        (!consent.usageSharingEnabled && !consent.locationSharingEnabled)
+    ) {
       return OUTCOME_NOOP_CONSENT
     }
 
     val credentials = UsageSyncVaultStore.loadCredentials(context) ?: return OUTCOME_UNCONFIGURED
-
-    val accessStatus = UsageAccessChecker.checkUsageAccess(context)
-    if (accessStatus == UsageAccessPermissionStatus.GRANTED) {
-      val dayWindow = UsageTimeUtils.currentLocalDayWindow(nowMs)
-      val summary =
-        UsageStatsCollector.collectUsageSummary(context, dayWindow.startTimeMs, dayWindow.endTimeMs)
-      if (summary.status == "available" || summary.status == "empty" || summary.status == "partial") {
-        UsageSyncVaultStore.enqueueDailySummary(
-          context,
-          PendingUsageRecord(
-            deviceId = credentials.deviceId,
-            localDate = dayWindow.localDateIso,
-            timezone = dayWindow.timezoneId,
-            totalForegroundMinutes = summary.totalForegroundMinutes,
-            apps = summary.apps,
-            collectedAtIso = summary.collectedAtIso,
-          ),
-        )
-      }
-    }
-
-    var queue = UsageSyncVaultStore.loadQueue(context)
-    val dueItems = queue.filter { it.nextAttemptAtMs <= nowMs }
 
     var lastSuccessAt = meta.lastSuccessfulSyncAt
     var lastError: String? = null
     var retryNeeded = false
     var unauthorizedStop = false
 
-    for (item in dueItems) {
-      val currentCreds = UsageSyncVaultStore.loadCredentials(context) ?: break
-      val outcome =
-        try {
-          UsageApiUploader.uploadWithRefresh(context, currentCreds, item)
-        } catch (_: IOException) {
-          UploadAttemptOutcome.RetryableFailure("Network unavailable while uploading usage summary.")
+    if (consent.usageSharingEnabled) {
+      val accessStatus = UsageAccessChecker.checkUsageAccess(context)
+      if (accessStatus == UsageAccessPermissionStatus.GRANTED) {
+        val dayWindow = UsageTimeUtils.currentLocalDayWindow(nowMs)
+        val summary =
+          UsageStatsCollector.collectUsageSummary(context, dayWindow.startTimeMs, dayWindow.endTimeMs)
+        if (summary.status == "available" || summary.status == "empty" || summary.status == "partial") {
+          UsageSyncVaultStore.enqueueDailySummary(
+            context,
+            PendingUsageRecord(
+              deviceId = credentials.deviceId,
+              localDate = dayWindow.localDateIso,
+              timezone = dayWindow.timezoneId,
+              totalForegroundMinutes = summary.totalForegroundMinutes,
+              apps = summary.apps,
+              collectedAtIso = summary.collectedAtIso,
+            ),
+          )
         }
+      }
 
-      when (outcome) {
-        is UploadAttemptOutcome.Success -> {
-          queue = SyncQueueLogic.removeRecord(queue, item.deviceId, item.localDate)
-          lastSuccessAt = outcome.uploadedAtIso
-        }
-        is UploadAttemptOutcome.RetryableFailure -> {
-          queue =
-            SyncQueueLogic.markRetryFailure(
-              queue,
-              item.deviceId,
-              item.localDate,
-              outcome.reason,
-              nowMs,
-            )
-          lastError = outcome.reason
-          retryNeeded = true
-        }
-        is UploadAttemptOutcome.UnauthorizedStop -> {
-          queue = SyncQueueLogic.removeRecord(queue, item.deviceId, item.localDate)
-          lastError = outcome.reason
-          unauthorizedStop = true
-          if (outcome.clearCredentials) {
-            UsageSyncVaultStore.clearAll(context)
+      var queue = UsageSyncVaultStore.loadQueue(context)
+      val dueItems = queue.filter { it.nextAttemptAtMs <= nowMs }
+
+      for (item in dueItems) {
+        val currentCreds = UsageSyncVaultStore.loadCredentials(context) ?: break
+        val outcome =
+          try {
+            UsageApiUploader.uploadWithRefresh(context, currentCreds, item)
+          } catch (_: IOException) {
+            UploadAttemptOutcome.RetryableFailure("Network unavailable while uploading usage summary.")
           }
-          break
+
+        when (outcome) {
+          is UploadAttemptOutcome.Success -> {
+            queue = SyncQueueLogic.removeRecord(queue, item.deviceId, item.localDate)
+            lastSuccessAt = outcome.uploadedAtIso
+          }
+          is UploadAttemptOutcome.RetryableFailure -> {
+            queue =
+              SyncQueueLogic.markRetryFailure(
+                queue,
+                item.deviceId,
+                item.localDate,
+                outcome.reason,
+                nowMs,
+              )
+            lastError = outcome.reason
+            retryNeeded = true
+          }
+          is UploadAttemptOutcome.UnauthorizedStop -> {
+            queue = SyncQueueLogic.removeRecord(queue, item.deviceId, item.localDate)
+            lastError = outcome.reason
+            unauthorizedStop = true
+            if (outcome.clearCredentials) {
+              UsageSyncScheduler.cancelAllSyncWork(context)
+              UsageSyncVaultStore.clearAllIncludingAccount(context)
+            }
+            break
+          }
         }
+      }
+
+      UsageSyncVaultStore.saveQueue(context, queue)
+    }
+
+    if (!unauthorizedStop && consent.locationSharingEnabled) {
+      val uploadedLocationCount = LocationApiUploader.flushQueue(context)
+      if (uploadedLocationCount > 0) {
+        lastSuccessAt = nowIso
       }
     }
 
-    UsageSyncVaultStore.saveQueue(context, queue)
+    if (!unauthorizedStop) {
+      val battery = BatteryStatusReader.readCurrentStatus(context)
+      val currentCreds = UsageSyncVaultStore.loadCredentials(context)
+      if (battery != null && currentCreds != null) {
+        UsageApiUploader.uploadBatteryWithRefresh(context, currentCreds, battery)
+      }
+    }
+
     UsageSyncVaultStore.saveMetadata(
       context,
       meta.copy(

@@ -4,6 +4,7 @@ import {
   type DeviceSummary,
   type RegisterDeviceRequest,
   type ShareScope,
+  type UpdateDeviceBatteryRequest,
   type UpdateDeviceRequest,
 } from '@togethertrack/shared-types';
 import { ForbiddenError } from '../lib/errors.js';
@@ -138,6 +139,9 @@ export class DeviceService {
               usageRetentionDays: device.usageRetentionDays ?? this.defaultUsageRetentionDays,
               locationRetentionDays:
                 device.locationRetentionDays ?? this.defaultLocationRetentionDays,
+              batteryLevel: device.batteryLevel ?? null,
+              batteryCharging: device.batteryCharging ?? null,
+              batteryUpdatedAt: device.batteryUpdatedAt ?? null,
             }
           : {}),
         lastSeenAt: isActiveShare ? device.lastSeenAt : null,
@@ -238,6 +242,35 @@ export class DeviceService {
         eventType: 'retention_updated',
         scopes: updated.enabledScopes,
       });
+    }
+
+    return toOwnerDeviceSummary(
+      updated,
+      this.defaultUsageRetentionDays,
+      this.defaultLocationRetentionDays,
+    );
+  }
+
+  async updateDeviceBattery(
+    deviceId: string,
+    ownerUserId: string,
+    input: UpdateDeviceBatteryRequest,
+    now: Date = new Date(),
+  ): Promise<DeviceSummary> {
+    const existing = await this.deviceAuthService.assertOwnerAccess(deviceId, ownerUserId);
+    if (existing.sharingPaused) {
+      throw new ForbiddenError('Sharing is paused for this device. Resume sharing before syncing.');
+    }
+
+    const updated = await this.deviceRepository.updateBatteryStatus(
+      deviceId,
+      ownerUserId,
+      input.batteryLevel,
+      input.batteryCharging ?? null,
+      now,
+    );
+    if (!updated) {
+      throw new ForbiddenError('Device battery status could not be updated.');
     }
 
     return toOwnerDeviceSummary(

@@ -13,7 +13,7 @@ import {
   formatTimestampWithZone,
   resolveDeviceViewerCapabilities,
 } from '@/lib/freshness';
-import { FreshnessBadge, StateNotice } from './StatusPrimitives';
+import { BatteryBadge, FreshnessBadge, StateNotice } from './StatusPrimitives';
 
 export interface DeviceOverviewSectionProps {
   device: DeviceSummary;
@@ -117,16 +117,26 @@ export function DeviceOverviewSection({
 
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-700">Last Successful Sync</h2>
+            <h2 className="text-sm font-semibold text-slate-700">
+              Last Successful Sync &amp; Battery
+            </h2>
             <Clock className="h-4 w-4 text-teal-700" aria-hidden="true" />
           </div>
           <div className="mt-3 space-y-2">
-            <FreshnessBadge timestamp={device.lastSeenAt} />
+            <div className="flex flex-wrap items-center gap-2">
+              <FreshnessBadge timestamp={device.lastSeenAt} />
+              <BatteryBadge level={device.batteryLevel} charging={device.batteryCharging} />
+            </div>
             <p className="text-xs text-slate-600">
               {syncFreshness.formattedTimestamp
                 ? `Timestamp: ${syncFreshness.formattedTimestamp}`
                 : 'No sync recorded yet.'}
             </p>
+            {device.batteryUpdatedAt && (
+              <p className="text-xs text-slate-500">
+                Battery reported: {formatTimestampWithZone(device.batteryUpdatedAt)}
+              </p>
+            )}
           </div>
         </section>
 

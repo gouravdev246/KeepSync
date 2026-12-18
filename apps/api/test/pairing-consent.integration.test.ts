@@ -419,4 +419,100 @@ describe('Milestone 2 Pairing & Consent Integration', () => {
     }).lean();
     expect(unlinkEvent).not.toBeNull();
   });
+
+  it('stores battery status for owners/active viewers, masks pending viewers, and blocks paused uploads', async () => {
+    const owner = await registerUser(app, 'battery-owner@example.com', ['sharer']);
+    const pendingViewer = await registerUser(app, 'battery-pending@example.com', ['viewer']);
+    const activeViewer = await registerUser(app, 'battery-active@example.com', ['viewer']);
+
+    const registerRes = await request(app)
+      .post('/api/v1/devices')
+      .set('Authorization', `Bearer ${owner.accessToken}`)
+      .send({ platform: 'android', deviceLabel: 'Battery Pixel', appVersion: '0.1.0' });
+    expect(registerRes.status).toBe(201);
+    const deviceId = registerRes.body.data.device.id as string;
+
+    // Pair pendingViewer (stays pending) and activeViewer (confirmed active)
+    const code1Res = await request(app)
+      .post(`/api/v1/devices/${deviceId}/pairing-codes`)
+      .set('Authorization', `Bearer ${owner.accessToken}`);
+    expect(code1Res.status).toBe(201);
+    const accept1Res = await request(app)
+      .post('/api/v1/pairing/accept')
+      .set('Authorization', `Bearer ${pendingViewer.accessToken}`)
+      .send({ code: code1Res.body.data.pairingCode });
+    expect(accept1Res.status).toBe(200);
+
+    const code2Res = await request(app)
+      .post(`/api/v1/devices/${deviceId}/pairing-codes`)
+      .set('Authorization', `Bearer ${owner.accessToken}`);
+    expect(code2Res.status).toBe(201);
+    const accept2Res = await request(app)
+      .post('/api/v1/pairing/accept')
+      .set('Authorization', `Bearer ${activeViewer.accessToken}`)
+      .send({ code: code2Res.body.data.pairingCode });
+    expect(accept2Res.status).toBe(200);
+    const activeShareId = accept2Res.body.data.share.id as string;
+
+    const confirmRes = await request(app)
+      .patch(`/api/v1/devices/${deviceId}/shares/${activeShareId}`)
+      .set('Authorization', `Bearer ${owner.accessToken}`)
+      .send({ status: 'active', scopes: ['usage'] });
+    expect(confirmRes.status).toBe(200);
+
+    // Invalid battery payload rejected
+    const invalidBatteryRes = await request(app)
+      .post(`/api/v1/devices/${deviceId}/battery`)
+      .set('Authorization', `Bearer ${owner.accessToken}`)
+      .send({ batteryLevel: 105, batteryCharging: false });
+    expect(invalidBatteryRes.status).toBe(400);
+
+    // Non-owner viewer cannot upload battery telemetry
+    const viewerUploadRes = await request(app)
+      .post(`/api/v1/devices/${deviceId}/battery`)
+      .set('Authorization', `Bearer ${activeViewer.accessToken}`)
+      .send({ batteryLevel: 77, batteryCharging: false });
+    expect(viewerUploadRes.status).toBe(403);
+
+    // Owner uploads battery status
+    const uploadRes = await request(app)
+      .post(`/api/v1/devices/${deviceId}/battery`)
+      .set('Authorization', `Bearer ${owner.accessToken}`)
+      .send({ batteryLevel: 81, batteryCharging: true });
+    expect(uploadRes.status).toBe(200);
+    expect(uploadRes.body.data.device.batteryLevel).toBe(81);
+    expect(uploadRes.body.data.device.batteryCharging).toBe(true);
+    expect(uploadRes.body.data.device.batteryUpdatedAt).toBeTruthy();
+    expect(uploadRes.body.data.device.lastSeenAt).toBeTruthy();
+
+    // Active viewer sees battery status
+    const activeListRes = await request(app)
+      .get('/api/v1/devices')
+      .set('Authorization', `Bearer ${activeViewer.accessToken}`);
+    expect(activeListRes.status).toBe(200);
+    expect(activeListRes.body.data.devices[0].batteryLevel).toBe(81);
+    expect(activeListRes.body.data.devices[0].batteryCharging).toBe(true);
+
+    // Pending viewer does NOT see battery telemetry
+    const pendingListRes = await request(app)
+      .get('/api/v1/devices')
+      .set('Authorization', `Bearer ${pendingViewer.accessToken}`);
+    expect(pendingListRes.status).toBe(200);
+    expect(pendingListRes.body.data.devices[0].batteryLevel).toBeUndefined();
+    expect(pendingListRes.body.data.devices[0].batteryCharging).toBeUndefined();
+    expect(pendingListRes.body.data.devices[0].batteryUpdatedAt).toBeUndefined();
+
+    // Paused device blocks battery uploads
+    const pauseRes = await request(app)
+      .patch(`/api/v1/devices/${deviceId}`)
+      .set('Authorization', `Bearer ${owner.accessToken}`)
+      .send({ sharingPaused: true });
+    expect(pauseRes.status).toBe(200);
+
+    const pausedUploadRes = await request(app)
+      .post(`/api/v1/devices/${deviceId}/battery`)
+      .set('Authorization', `Bearer ${owner.accessToken}`)
+      .send({ batteryLevel: 75, batteryCharging: false });
+    expect(pausedUploadRes.status).toBe(403);
+  });
 });

@@ -14,7 +14,7 @@ import type { MobileConsentState } from '../types/usageStats';
 import { assertSecureApiBaseUrl } from './usageSyncService';
 
 export const MIN_LOCATION_CADENCE_MINUTES = 15;
-export const DEFAULT_LOCATION_CADENCE_MINUTES = 20;
+export const DEFAULT_LOCATION_CADENCE_MINUTES = 15;
 export const MAX_LOCATION_CADENCE_MINUTES = 60;
 const STALE_LOCATION_THRESHOLD_MINUTES = 60;
 

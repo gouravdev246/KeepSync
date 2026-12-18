@@ -5,6 +5,7 @@ import {
   locationHistoryQuerySchema,
   objectIdSchema,
   registerDeviceRequestSchema,
+  updateDeviceBatteryRequestSchema,
   updateDeviceRequestSchema,
   updateDeviceShareRequestSchema,
   upsertUsageDailyRequestSchema,
@@ -51,6 +52,12 @@ export function createDeviceRouter(
     validateParams(deviceIdParamsSchema),
     validateBody(updateDeviceRequestSchema),
     deviceController.update,
+  );
+  router.post(
+    '/:deviceId/battery',
+    validateParams(deviceIdParamsSchema),
+    validateBody(updateDeviceBatteryRequestSchema),
+    deviceController.updateBattery,
   );
   router.delete('/:deviceId', validateParams(deviceIdParamsSchema), deviceController.unlink);
 

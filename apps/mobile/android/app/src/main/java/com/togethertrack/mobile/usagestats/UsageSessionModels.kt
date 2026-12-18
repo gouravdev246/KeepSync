@@ -13,6 +13,7 @@ data class UsageEventSample(
   val packageName: String,
   val kind: UsageEventKind,
   val timestampMs: Long,
+  val className: String = "",
 )
 
 data class UsageAppTotal(

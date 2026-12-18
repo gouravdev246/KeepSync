@@ -107,6 +107,51 @@ class UsageSessionAggregatorTest {
     assertTrue(summary.warningMessage?.contains("before this time range") == true)
   }
 
+  @Test
+  fun multiActivityOverlapInSamePackage_preservesContinuousForegroundTime() {
+    val events =
+      listOf(
+        UsageEventSample("com.whatsapp", UsageEventKind.FOREGROUND, 10_000L, "HomeActivity"),
+        // Second activity resumes slightly before first activity pauses (Android multi-resume)
+        UsageEventSample("com.whatsapp", UsageEventKind.FOREGROUND, 70_000L, "ChatActivity"),
+        UsageEventSample("com.whatsapp", UsageEventKind.BACKGROUND, 70_050L, "HomeActivity"),
+        UsageEventSample("com.whatsapp", UsageEventKind.BACKGROUND, 310_000L, "ChatActivity"),
+      )
+
+    val summary =
+      UsageSessionAggregator.aggregate(
+        events = events,
+        startTimeMs = 0L,
+        endTimeMs = 400_000L,
+      )
+
+    assertEquals(AggregatedUsageStatus.AVAILABLE, summary.status)
+    assertEquals(300_000L, summary.totalForegroundMs)
+    assertEquals(5, summary.totalForegroundMinutes)
+  }
+
+  @Test
+  fun sessionStartedBeforeWindowMidnight_clampsStartAndCountsInWindowTime() {
+    val events =
+      listOf(
+        // Session began 2 minutes before midnight (startTimeMs = 200_000L) and ended 5 minutes after
+        UsageEventSample("com.whatsapp", UsageEventKind.FOREGROUND, 80_000L, "ChatActivity"),
+        UsageEventSample("com.whatsapp", UsageEventKind.BACKGROUND, 500_000L, "ChatActivity"),
+      )
+
+    val summary =
+      UsageSessionAggregator.aggregate(
+        events = events,
+        startTimeMs = 200_000L,
+        endTimeMs = 600_000L,
+      )
+
+    assertEquals(AggregatedUsageStatus.AVAILABLE, summary.status)
+    assertEquals(300_000L, summary.totalForegroundMs)
+    assertEquals(5, summary.totalForegroundMinutes)
+    assertNull(summary.warningMessage)
+  }
+
   @Test(expected = IllegalArgumentException::class)
   fun invalidRange_throwsIllegalArgumentException() {
     UsageSessionAggregator.aggregate(

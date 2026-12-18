@@ -1,6 +1,8 @@
 package com.togethertrack.mobile.location
 
 import android.content.Context
+import com.togethertrack.mobile.sync.BatteryStatusReader
+import com.togethertrack.mobile.sync.RefreshOutcome
 import com.togethertrack.mobile.sync.SyncSessionCredentials
 import com.togethertrack.mobile.sync.UploadAttemptOutcome
 import com.togethertrack.mobile.sync.UsageApiUploader
@@ -49,7 +51,7 @@ object LocationApiUploader {
           queue = queue.filterNot { it.recordedAtIso == point.recordedAtIso }
           lastError = outcome.reason
           if (outcome.clearCredentials) {
-            UsageSyncVaultStore.clearAll(context)
+            UsageSyncVaultStore.clearAllIncludingAccount(context)
             LocationVaultStore.clearQueue(context)
           }
           break
@@ -64,6 +66,14 @@ object LocationApiUploader {
       meta.copy(lastUploadedAt = lastUploadedAt, lastError = lastError),
     )
 
+    if (uploadedCount > 0) {
+      val battery = BatteryStatusReader.readCurrentStatus(context)
+      val latestCreds = UsageSyncVaultStore.loadCredentials(context)
+      if (battery != null && latestCreds != null) {
+        UsageApiUploader.uploadBatteryWithRefresh(context, latestCreds, battery)
+      }
+    }
+
     return uploadedCount
   }
 
@@ -77,21 +87,25 @@ object LocationApiUploader {
       return classifyStatus(firstCode)
     }
 
-    val rotated = UsageApiUploader.refreshAccessToken(credentials)
-      ?: return UploadAttemptOutcome.UnauthorizedStop(
-        clearCredentials = true,
-        reason = "Session expired. Sign in again before sharing location.",
-      )
-
-    UsageSyncVaultStore.saveCredentials(context, rotated)
-    val retryCode = sendPointRequest(rotated, point)
-    if (retryCode == 401) {
-      return UploadAttemptOutcome.UnauthorizedStop(
-        clearCredentials = true,
-        reason = "Authorization failed after token refresh.",
-      )
+    return when (val refresh = UsageApiUploader.refreshSessionLocked(context, credentials)) {
+      is RefreshOutcome.Success -> {
+        val retryCode = sendPointRequest(refresh.credentials, point)
+        if (retryCode == 401) {
+          UploadAttemptOutcome.UnauthorizedStop(
+            clearCredentials = true,
+            reason = "Authorization failed after token refresh.",
+          )
+        } else {
+          classifyStatus(retryCode)
+        }
+      }
+      is RefreshOutcome.Rejected ->
+        UploadAttemptOutcome.UnauthorizedStop(
+          clearCredentials = true,
+          reason = refresh.reason,
+        )
+      is RefreshOutcome.TransientFailure -> UploadAttemptOutcome.RetryableFailure(refresh.reason)
     }
-    return classifyStatus(retryCode)
   }
 
   private fun classifyStatus(statusCode: Int): UploadAttemptOutcome {

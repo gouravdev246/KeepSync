@@ -9,7 +9,7 @@ class LocationCadencePolicyTest {
 
   @Test
   fun clampsIntervalMinutesToConservativeBounds() {
-    assertEquals(20, LocationCadencePolicy.clampIntervalMinutes(null))
+    assertEquals(15, LocationCadencePolicy.clampIntervalMinutes(null))
     assertEquals(15, LocationCadencePolicy.clampIntervalMinutes(1))
     assertEquals(25, LocationCadencePolicy.clampIntervalMinutes(25))
     assertEquals(60, LocationCadencePolicy.clampIntervalMinutes(240))

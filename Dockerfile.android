@@ -1,0 +1,101 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:24-bookworm-slim AS android-sdk
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PNPM_HOME="/pnpm"
+ENV ANDROID_HOME="/opt/android-sdk"
+ENV ANDROID_SDK_ROOT="/opt/android-sdk"
+ENV JAVA_HOME="/opt/jdk-17"
+ENV GRADLE_HOME="/opt/gradle-9.4.1"
+ENV PATH="$PNPM_HOME:$JAVA_HOME/bin:$GRADLE_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    libstdc++6 \
+    make \
+    openjdk-17-jdk-headless \
+    openssl \
+    python3 \
+    unzip \
+    zlib1g \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sfn /usr/lib/jvm/java-17-openjdk-* "$JAVA_HOME" \
+    && corepack enable && corepack prepare pnpm@12.3.4 --activate
+
+RUN curl -fsSL https://services.gradle.org/distributions/gradle-9.4.1-bin.zip -o /tmp/gradle.zip \
+    && unzip -q /tmp/gradle.zip -d /opt \
+    && rm -f /tmp/gradle.zip
+
+RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux_latest.zip -o /tmp/cmdline-tools.zip \
+    && unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-unpack \
+    && mv /tmp/cmdline-unpack/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-unpack \
+    && yes 2>/dev/null | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true \
+    && PLATFORM_PKG="$(sdkmanager --sdk_root="$ANDROID_HOME" --list | grep -oE 'platforms;android-37(\.[0-9]+)?' | head -n 1 || true)" \
+    && PLATFORM_PKG="${PLATFORM_PKG:-platforms;android-37.0}" \
+    && sdkmanager --sdk_root="$ANDROID_HOME" \
+        "platform-tools" \
+        "$PLATFORM_PKG" \
+        "build-tools;37.0.0" \
+        "ndk;27.1.12297006" \
+    && if [ ! -e "$ANDROID_HOME/platforms/android-37" ] && [ -d "$ANDROID_HOME/platforms/android-37.0" ]; then \
+        ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"; \
+    fi
+
+FROM android-sdk AS deps
+WORKDIR /app
+ENV MONGOMS_DISABLE_POSTINSTALL="1"
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/shared-types/package.json ./packages/shared-types/package.json
+COPY packages/shared-validation/package.json ./packages/shared-validation/package.json
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/dashboard/package.json ./apps/dashboard/package.json
+COPY apps/mobile/package.json ./apps/mobile/package.json
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --filter @togethertrack/mobile... --frozen-lockfile
+
+FROM deps AS apk-builder
+COPY tsconfig.base.json tsconfig.json ./
+COPY packages/ ./packages/
+COPY apps/mobile/ ./apps/mobile/
+
+RUN pnpm --filter @togethertrack/shared-types build \
+    && pnpm --filter @togethertrack/shared-validation build
+
+WORKDIR /app/apps/mobile/android
+RUN --mount=type=cache,id=gradle-cache,target=/root/.gradle \
+    gradle :app:testDebugUnitTest --no-daemon \
+    && gradle :app:assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+
+RUN mkdir -p /out /tmp/sign \
+    && UNSIGNED_APK="/app/apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk" \
+    && ALIGNED_APK="/tmp/sign/app-release-aligned.apk" \
+    && KEYSTORE_PATH="/tmp/sign/preview.keystore" \
+    && KEYSTORE_PASS="$(openssl rand -hex 24)" \
+    && keytool -genkeypair -noprompt -v \
+        -storetype PKCS12 \
+        -keystore "$KEYSTORE_PATH" \
+        -storepass "$KEYSTORE_PASS" \
+        -alias togethertrack-preview \
+        -keypass "$KEYSTORE_PASS" \
+        -keyalg RSA \
+        -keysize 2048 \
+        -validity 365 \
+        -dname "CN=TogetherTrack Preview, O=TogetherTrack, C=US" \
+    && "$ANDROID_HOME/build-tools/37.0.0/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK" \
+    && KEYSTORE_PASS="$KEYSTORE_PASS" "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+        --ks "$KEYSTORE_PATH" \
+        --ks-pass "env:KEYSTORE_PASS" \
+        --ks-key-alias togethertrack-preview \
+        --key-pass "env:KEYSTORE_PASS" \
+        --out "/out/togethertrack-release-preview.apk" \
+        "$ALIGNED_APK" \
+    && "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "/out/togethertrack-release-preview.apk" \
+    && rm -rf /tmp/sign
+
+FROM scratch AS apk-export
+COPY --from=apk-builder /out/togethertrack-release-preview.apk /togethertrack-release-preview.apk

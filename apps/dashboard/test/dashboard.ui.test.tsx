@@ -2,10 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceSummary } from '@togethertrack/shared-types';
 import { AccountPrivacyPanel } from '../src/components/AccountPrivacyPanel';
+import { DeviceOverviewSection } from '../src/components/DeviceOverviewSection';
 import { DeviceSettingsPanel } from '../src/components/DeviceSettingsPanel';
 import { DevicesWorkspace } from '../src/components/DevicesWorkspace';
 import { LocationSectionView } from '../src/components/LocationSectionView';
-import { StateNotice } from '../src/components/StatusPrimitives';
+import { BatteryBadge, StateNotice } from '../src/components/StatusPrimitives';
 import { UsageSectionView } from '../src/components/UsageSectionView';
 import { bffClient } from '../src/lib/bffClient';
 
@@ -29,6 +30,9 @@ const BASE_DEVICES: DeviceSummary[] = [
     sharingPaused: false,
     enabledScopes: ['usage'],
     lastSeenAt: '2026-12-06T14:20:00Z',
+    batteryLevel: 81,
+    batteryCharging: true,
+    batteryUpdatedAt: '2026-12-06T14:20:00Z',
     createdAt: '2026-12-01T10:00:00Z',
     unlinkedAt: null,
     accessRole: 'owner',
@@ -61,6 +65,9 @@ const BASE_DEVICES: DeviceSummary[] = [
     sharingPaused: true,
     enabledScopes: ['usage', 'location'],
     lastSeenAt: '2026-12-01T10:00:00Z',
+    batteryLevel: 15,
+    batteryCharging: false,
+    batteryUpdatedAt: '2026-12-01T10:00:00Z',
     createdAt: '2026-12-01T10:00:00Z',
     unlinkedAt: null,
     accessRole: 'viewer',
@@ -90,6 +97,9 @@ describe('Dashboard UI components', () => {
     expect(screen.getByText('Owned Pixel')).toBeInTheDocument();
     expect(screen.getByText('Pending Phone')).toBeInTheDocument();
     expect(screen.getByText('Shared Galaxy')).toBeInTheDocument();
+    expect(screen.getByText('Battery: 81% (Charging)')).toBeInTheDocument();
+    expect(screen.getByText('Battery: 15% (Low)')).toBeInTheDocument();
+    expect(screen.queryByText('Battery: Awaiting sync')).not.toBeInTheDocument();
     expect(
       screen.getByText(/Waiting for owner to approve scopes before viewing activity/i),
     ).toBeInTheDocument();
@@ -412,5 +422,25 @@ describe('Dashboard UI components', () => {
       });
       expect(pushMock).toHaveBeenCalledWith('/login');
     });
+  });
+
+  it('renders battery indicator states in BatteryBadge and DeviceOverviewSection', () => {
+    render(
+      <div>
+        <BatteryBadge level={52} charging={false} />
+        <BatteryBadge level={null} charging={null} />
+        <DeviceOverviewSection
+          device={BASE_DEVICES[0] as DeviceSummary}
+          initialUsage={[]}
+          initialLocations={[]}
+          devFixturesAllowed={false}
+        />
+      </div>,
+    );
+
+    expect(screen.getByText('Battery: 52%')).toBeInTheDocument();
+    expect(screen.getByText('Battery: Awaiting sync')).toBeInTheDocument();
+    expect(screen.getByText('Battery: 81% (Charging)')).toBeInTheDocument();
+    expect(screen.getByText(/Battery reported:/i)).toBeInTheDocument();
   });
 });

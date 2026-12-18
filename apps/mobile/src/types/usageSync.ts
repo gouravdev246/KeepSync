@@ -28,6 +28,7 @@ export type SyncRunOutcomeStatus =
 export interface UsageSyncStatusSnapshot {
   readonly configured: boolean;
   readonly periodicScheduled: boolean;
+  readonly autoSyncEnabled?: boolean;
   readonly pendingCount: number;
   readonly lastSuccessfulSyncAt: string | null;
   readonly lastSyncAttemptAt: string | null;

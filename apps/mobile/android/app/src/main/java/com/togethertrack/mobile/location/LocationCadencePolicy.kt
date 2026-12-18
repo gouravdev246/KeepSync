@@ -10,7 +10,7 @@ data class PendingLocationPoint(
 object LocationCadencePolicy {
 
   const val MIN_INTERVAL_MINUTES = 15
-  const val DEFAULT_INTERVAL_MINUTES = 20
+  const val DEFAULT_INTERVAL_MINUTES = 15
   const val MAX_INTERVAL_MINUTES = 60
   const val MAX_ACCURACY_METERS = 50_000.0
   const val MAX_QUEUED_POINTS = 50

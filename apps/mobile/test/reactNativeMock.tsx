@@ -19,6 +19,16 @@ interface SwitchProps {
   onValueChange?: (value: boolean) => void;
 }
 
+interface TextInputProps {
+  value?: string;
+  placeholder?: string;
+  editable?: boolean;
+  secureTextEntry?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+  onChangeText?: (text: string) => void;
+}
+
 export function View({ children, testID, accessibilityLabel }: CommonProps) {
   return (
     <div aria-label={accessibilityLabel} data-testid={testID}>
@@ -75,6 +85,31 @@ export function Switch({
       onChange={() => onValueChange?.(!value)}
       role="switch"
       type="checkbox"
+    />
+  );
+}
+
+export function TextInput({
+  value = '',
+  placeholder,
+  editable = true,
+  secureTextEntry = false,
+  testID,
+  accessibilityLabel,
+  onChangeText,
+}: TextInputProps) {
+  return (
+    <input
+      aria-label={accessibilityLabel}
+      data-testid={testID}
+      disabled={!editable}
+      onChange={(event) => {
+        const target = event.target as unknown as { value?: string };
+        onChangeText?.(target.value ?? '');
+      }}
+      placeholder={placeholder}
+      type={secureTextEntry ? 'password' : 'text'}
+      value={value}
     />
   );
 }

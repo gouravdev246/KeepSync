@@ -1,7 +1,16 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, Info, Lock } from 'lucide-react';
+import {
+  AlertTriangle,
+  Battery,
+  BatteryCharging,
+  BatteryLow,
+  CheckCircle2,
+  Clock,
+  Info,
+  Lock,
+} from 'lucide-react';
 import type { ShareScope } from '@togethertrack/shared-types';
 import { computeFreshnessState } from '@/lib/freshness';
 
@@ -22,6 +31,46 @@ export function ScopeBadge({ scope, enabled }: { scope: ShareScope; enabled: boo
       )}
       <span>
         {label}: {enabled ? 'Shared' : 'Off'}
+      </span>
+    </span>
+  );
+}
+
+export function BatteryBadge({
+  level,
+  charging,
+}: {
+  level?: number | null;
+  charging?: boolean | null;
+}) {
+  if (level === null || level === undefined || !Number.isFinite(level)) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
+        <Battery className="h-3 w-3" aria-hidden="true" />
+        <span>Battery: Awaiting sync</span>
+      </span>
+    );
+  }
+
+  const clampedLevel = Math.max(0, Math.min(100, Math.round(level)));
+  const isCharging = charging === true;
+  const isLow = !isCharging && clampedLevel <= 20;
+
+  const badgeTone = isCharging
+    ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+    : isLow
+      ? 'bg-red-50 text-red-800 ring-1 ring-red-200'
+      : 'bg-teal-50 text-teal-800 ring-1 ring-teal-200';
+
+  const Icon = isCharging ? BatteryCharging : isLow ? BatteryLow : Battery;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${badgeTone}`}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      <span>
+        Battery: {clampedLevel}%{isCharging ? ' (Charging)' : isLow ? ' (Low)' : ''}
       </span>
     </span>
   );

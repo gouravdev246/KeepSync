@@ -96,7 +96,7 @@ describe('LocationSharingBridge & cadence/freshness helpers', () => {
     expect(granted.state).toBe('granted_fine');
     expect(granted.foregroundGranted).toBe(true);
 
-    expect(clampLocationIntervalMinutes(undefined)).toBe(20);
+    expect(clampLocationIntervalMinutes(undefined)).toBe(15);
     expect(clampLocationIntervalMinutes(2)).toBe(15);
     expect(clampLocationIntervalMinutes(120)).toBe(60);
 

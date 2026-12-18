@@ -48,6 +48,20 @@ const deviceSchema = new Schema(
       max: 90,
       default: null,
     },
+    batteryLevel: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: null,
+    },
+    batteryCharging: {
+      type: Boolean,
+      default: null,
+    },
+    batteryUpdatedAt: {
+      type: Date,
+      default: null,
+    },
     lastSeenAt: {
       type: Date,
       default: null,

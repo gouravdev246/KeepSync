@@ -49,7 +49,21 @@ export {
   computeSyncFreshness,
   toUpsertUsageDailyPayload,
 } from './services/usageSyncService';
-export type { UsageSyncCoordinatorOptions } from './services/usageSyncService';
+export type {
+  StoredMobileSyncSession,
+  UsageSyncCoordinatorOptions,
+} from './services/usageSyncService';
+
+export {
+  DEFAULT_MOBILE_API_BASE_URL,
+  MobileApiClient,
+  MobileApiError,
+} from './services/mobileApiClient';
+export type {
+  MobileApiClientOptions,
+  MobileApiSessionAuth,
+  TokensRefreshedHandler,
+} from './services/mobileApiClient';
 
 export {
   DEFAULT_LOCATION_CADENCE_MINUTES,

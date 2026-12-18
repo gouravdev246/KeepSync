@@ -23,6 +23,7 @@ object ConsentPreferencesStore {
   private const val KEY_LOCATION_SHARING_ENABLED = "location_sharing_enabled"
   private const val KEY_SHARING_PAUSED = "sharing_paused"
   private const val KEY_UPDATED_AT = "updated_at"
+  private const val KEY_AUTO_SYNC_ENABLED = "auto_sync_enabled"
 
   private fun prefs(context: Context): SharedPreferences =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -69,6 +70,14 @@ object ConsentPreferencesStore {
       .apply()
 
     return sanitized
+  }
+
+  fun isAutoSyncEnabled(context: Context): Boolean =
+    prefs(context).getBoolean(KEY_AUTO_SYNC_ENABLED, true)
+
+  fun setAutoSyncEnabled(context: Context, enabled: Boolean): Boolean {
+    prefs(context).edit().putBoolean(KEY_AUTO_SYNC_ENABLED, enabled).apply()
+    return enabled
   }
 
   fun clear(context: Context) {

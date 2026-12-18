@@ -12,6 +12,9 @@ export interface DeviceEntity {
   enabledScopes: readonly ShareScope[];
   usageRetentionDays?: number;
   locationRetentionDays?: number;
+  batteryLevel?: number | null;
+  batteryCharging?: boolean | null;
+  batteryUpdatedAt?: string | null;
   lastSeenAt: string | null;
   createdAt: string;
   unlinkedAt: string | null;
@@ -43,6 +46,9 @@ function toDeviceEntity(doc: {
   enabledScopes: string[];
   usageRetentionDays?: number | null;
   locationRetentionDays?: number | null;
+  batteryLevel?: number | null;
+  batteryCharging?: boolean | null;
+  batteryUpdatedAt?: Date | null;
   lastSeenAt?: Date | null;
   createdAt: Date;
   unlinkedAt?: Date | null;
@@ -61,6 +67,9 @@ function toDeviceEntity(doc: {
     ...(doc.locationRetentionDays !== null && doc.locationRetentionDays !== undefined
       ? { locationRetentionDays: doc.locationRetentionDays }
       : {}),
+    batteryLevel: doc.batteryLevel ?? null,
+    batteryCharging: doc.batteryCharging ?? null,
+    batteryUpdatedAt: doc.batteryUpdatedAt ? doc.batteryUpdatedAt.toISOString() : null,
     lastSeenAt: doc.lastSeenAt ? doc.lastSeenAt.toISOString() : null,
     createdAt: doc.createdAt.toISOString(),
     unlinkedAt: doc.unlinkedAt ? doc.unlinkedAt.toISOString() : null,
@@ -179,6 +188,33 @@ export class DeviceRepository {
       },
       { $set: { lastSeenAt: seenAt } },
     );
+  }
+
+  async updateBatteryStatus(
+    deviceId: string,
+    ownerUserId: string,
+    batteryLevel: number,
+    batteryCharging: boolean | null,
+    recordedAt: Date,
+  ): Promise<DeviceEntity | null> {
+    if (!mongoose.isValidObjectId(deviceId) || !mongoose.isValidObjectId(ownerUserId)) {
+      return null;
+    }
+
+    const updated = await DeviceModel.findOneAndUpdate(
+      { _id: deviceId, ownerUserId, unlinkedAt: null },
+      {
+        $set: {
+          batteryLevel,
+          batteryCharging,
+          batteryUpdatedAt: recordedAt,
+          lastSeenAt: recordedAt,
+        },
+      },
+      { returnDocument: 'after' },
+    ).lean();
+
+    return updated ? toDeviceEntity(updated) : null;
   }
 
   async findAllByOwner(ownerUserId: string): Promise<DeviceEntity[]> {

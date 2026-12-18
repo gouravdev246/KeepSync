@@ -67,6 +67,17 @@ export const updateDeviceRequestSchema = z
     { error: 'At least one device field must be provided.' },
   );
 
+export const batteryLevelSchema = z
+  .number({ error: 'Battery level must be a number.' })
+  .int({ error: 'Battery level must be a whole percentage.' })
+  .min(0, { error: 'Battery level cannot be negative.' })
+  .max(100, { error: 'Battery level cannot exceed 100.' });
+
+export const updateDeviceBatteryRequestSchema = z.strictObject({
+  batteryLevel: batteryLevelSchema,
+  batteryCharging: z.boolean().optional(),
+});
+
 export const pairingCodeInputSchema = z
   .string({ error: 'Pairing code is required.' })
   .trim()

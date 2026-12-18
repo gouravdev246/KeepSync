@@ -22,6 +22,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.togethertrack.mobile.sync.UsageSyncRunner
 import com.togethertrack.mobile.usagestats.ConsentPreferencesStore
 import com.togethertrack.mobile.usagestats.UsageTimeUtils
 import java.util.concurrent.ExecutorService
@@ -86,6 +87,9 @@ class LocationForegroundService : Service() {
               prevMeta.copy(lastRecordedAt = recordedIso, serviceRunning = true),
             )
             LocationApiUploader.flushQueue(applicationContext)
+            if (consent.usageSharingEnabled && ConsentPreferencesStore.isAutoSyncEnabled(applicationContext)) {
+              UsageSyncRunner.runSyncPass(applicationContext)
+            }
           }
         }
       }

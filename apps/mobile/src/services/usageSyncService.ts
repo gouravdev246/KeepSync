@@ -272,6 +272,13 @@ export interface UsageSyncCoordinatorOptions {
   deviceId?: string | null;
 }
 
+export interface StoredMobileSyncSession {
+  apiBaseUrl: string;
+  deviceId: string | null;
+  accessToken: string;
+  refreshToken: string;
+}
+
 export class UsageSyncCoordinator {
   private readonly usageStatsBridge: UsageStatsBridge;
   private readonly consentController: ConsentController;
@@ -280,6 +287,8 @@ export class UsageSyncCoordinator {
   private readonly transport: UsageUploadTransport | null;
   private readonly nativeSyncModule: NativeUsageSyncSpec | null;
   private configuredDeviceId: string | null;
+  private storedSession: StoredMobileSyncSession | null = null;
+  private autoSyncEnabledState = true;
 
   constructor(options: UsageSyncCoordinatorOptions) {
     this.usageStatsBridge = options.usageStatsBridge;
@@ -296,6 +305,133 @@ export class UsageSyncCoordinator {
     this.configuredDeviceId = deviceId;
   }
 
+  async saveSession(session: StoredMobileSyncSession): Promise<UsageSyncStatusSnapshot> {
+    const validatedUrl = assertSecureApiBaseUrl(session.apiBaseUrl);
+    const normalized: StoredMobileSyncSession = {
+      apiBaseUrl: validatedUrl,
+      deviceId: session.deviceId ? session.deviceId.trim() : null,
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
+    };
+    this.configuredDeviceId = normalized.deviceId;
+    this.storedSession = normalized;
+
+    if (this.nativeSyncModule) {
+      const nativeStatus = await this.nativeSyncModule.saveSyncSession(
+        normalized.apiBaseUrl,
+        normalized.deviceId ?? '',
+        normalized.accessToken,
+        normalized.refreshToken,
+      );
+      return {
+        ...nativeStatus,
+        lastOutcomeStatus: null,
+      };
+    }
+
+    return this.getStatus();
+  }
+
+  async getStoredSession(): Promise<StoredMobileSyncSession | null> {
+    if (this.nativeSyncModule) {
+      const session = await this.nativeSyncModule.getSyncSession();
+      if (
+        !session.configured ||
+        !session.apiBaseUrl ||
+        !session.accessToken ||
+        !session.refreshToken
+      ) {
+        return null;
+      }
+      const restored: StoredMobileSyncSession = {
+        apiBaseUrl: session.apiBaseUrl,
+        deviceId: session.deviceId || null,
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+      };
+      this.configuredDeviceId = restored.deviceId;
+      this.storedSession = restored;
+      return restored;
+    }
+
+    return this.storedSession;
+  }
+
+  async refreshStoredSession(): Promise<StoredMobileSyncSession | null> {
+    if (!this.nativeSyncModule) {
+      return null;
+    }
+    const refreshed = await this.nativeSyncModule.refreshSyncSession();
+    if (
+      !refreshed.configured ||
+      !refreshed.apiBaseUrl ||
+      !refreshed.accessToken ||
+      !refreshed.refreshToken
+    ) {
+      return null;
+    }
+    const updated: StoredMobileSyncSession = {
+      apiBaseUrl: refreshed.apiBaseUrl,
+      deviceId: refreshed.deviceId || null,
+      accessToken: refreshed.accessToken,
+      refreshToken: refreshed.refreshToken,
+    };
+    this.configuredDeviceId = updated.deviceId;
+    this.storedSession = updated;
+    return updated;
+  }
+
+  async setAutoSyncEnabled(enabled: boolean): Promise<UsageSyncStatusSnapshot> {
+    this.autoSyncEnabledState = enabled;
+    if (this.nativeSyncModule) {
+      const status = await this.nativeSyncModule.setAutoSyncEnabled(enabled);
+      return {
+        ...status,
+        lastOutcomeStatus: null,
+      };
+    }
+    return this.getStatus();
+  }
+
+  async isBatteryOptimizationIgnored(): Promise<boolean> {
+    if (!this.nativeSyncModule) {
+      return true;
+    }
+    return this.nativeSyncModule.isBatteryOptimizationIgnored();
+  }
+
+  async openBatteryOptimizationSettings(): Promise<boolean> {
+    if (!this.nativeSyncModule) {
+      return false;
+    }
+    return this.nativeSyncModule.openBatteryOptimizationSettings();
+  }
+
+  async clearAccountSession(): Promise<UsageSyncStatusSnapshot> {
+    this.storedSession = null;
+    this.configuredDeviceId = null;
+
+    if (this.nativeSyncModule) {
+      const cleared = await this.nativeSyncModule.clearAccountSession();
+      return {
+        ...cleared,
+        lastOutcomeStatus: null,
+      };
+    }
+
+    await Promise.all([this.queue.clear(), this.metadataStorage.clear()]);
+    return {
+      configured: false,
+      periodicScheduled: false,
+      autoSyncEnabled: this.autoSyncEnabledState,
+      pendingCount: 0,
+      lastSuccessfulSyncAt: null,
+      lastSyncAttemptAt: null,
+      lastSyncError: null,
+      lastOutcomeStatus: null,
+    };
+  }
+
   async configureSession(params: {
     apiBaseUrl: string;
     deviceId: string;
@@ -304,6 +440,12 @@ export class UsageSyncCoordinator {
   }): Promise<UsageSyncStatusSnapshot> {
     const validatedUrl = assertSecureApiBaseUrl(params.apiBaseUrl);
     this.configuredDeviceId = params.deviceId;
+    this.storedSession = {
+      apiBaseUrl: validatedUrl,
+      deviceId: params.deviceId,
+      accessToken: params.accessToken,
+      refreshToken: params.refreshToken,
+    };
     if (this.nativeSyncModule) {
       const nativeStatus = await this.nativeSyncModule.configureSyncSession(
         validatedUrl,
@@ -325,6 +467,7 @@ export class UsageSyncCoordinator {
       return {
         configured: status.configured,
         periodicScheduled: status.periodicScheduled,
+        autoSyncEnabled: status.autoSyncEnabled,
         pendingCount: status.pendingCount,
         lastSuccessfulSyncAt: status.lastSuccessfulSyncAt,
         lastSyncAttemptAt: status.lastSyncAttemptAt,
@@ -336,7 +479,8 @@ export class UsageSyncCoordinator {
     const [items, meta] = await Promise.all([this.queue.listAll(), this.metadataStorage.load()]);
     return {
       configured: Boolean(this.configuredDeviceId && this.transport),
-      periodicScheduled: false,
+      periodicScheduled: this.autoSyncEnabledState && Boolean(this.configuredDeviceId),
+      autoSyncEnabled: this.autoSyncEnabledState,
       pendingCount: items.length,
       lastSuccessfulSyncAt: meta?.lastSuccessfulSyncAt ?? null,
       lastSyncAttemptAt: meta?.lastSyncAttemptAt ?? null,
@@ -463,6 +607,7 @@ export class UsageSyncCoordinator {
     return {
       configured: false,
       periodicScheduled: false,
+      autoSyncEnabled: this.autoSyncEnabledState,
       pendingCount: 0,
       lastSuccessfulSyncAt: null,
       lastSyncAttemptAt: null,

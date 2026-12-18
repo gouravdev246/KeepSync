@@ -2,11 +2,18 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+def isWindowsHost = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win")
+def hermesBinName = isWindowsHost ? "hermesc.exe" : "hermesc"
+def hermesCompilerDir = new File(file("../../node_modules/react-native").canonicalFile.parentFile, "hermes-compiler")
+
 react {
     /* Resolves against apps/mobile/node_modules/ in pnpm workspaces */
     reactNativeDir = file("../../node_modules/react-native")
     codegenDir = file("../../node_modules/@react-native/codegen")
     cliFile = file("../../node_modules/react-native/cli.js")
+    if (hermesCompilerDir.exists()) {
+        hermesCommand = new File(hermesCompilerDir, "hermesc/%OS-BIN%/${hermesBinName}").absolutePath
+    }
 
     /* Autolinking */
     autolinkLibrariesWithApp()

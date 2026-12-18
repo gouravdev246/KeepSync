@@ -22,6 +22,8 @@ data class CollectedUsageSummary(
 
 object UsageStatsCollector {
 
+  private const val PRE_WINDOW_LOOKBACK_MS = 12L * 60L * 60L * 1000L
+
   fun collectUsageSummary(
     context: Context,
     startTimeMs: Long,
@@ -75,9 +77,10 @@ object UsageStatsCollector {
         )
 
     val eventSamples = ArrayList<UsageEventSample>()
+    val lookbackStartMs = maxOf(0L, startTimeMs - PRE_WINDOW_LOOKBACK_MS)
     try {
       val usageEvents =
-        usageStatsManager.queryEvents(startTimeMs, endTimeMs)
+        usageStatsManager.queryEvents(lookbackStartMs, endTimeMs)
           ?: return CollectedUsageSummary(
             status = "unavailable",
             permissionStatus = permissionStatus,
@@ -102,6 +105,7 @@ object UsageStatsCollector {
             packageName = packageName,
             kind = mappedKind,
             timestampMs = event.timeStamp,
+            className = event.className ?: "",
           ),
         )
       }
@@ -160,8 +164,9 @@ object UsageStatsCollector {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       when (eventType) {
         UsageEvents.Event.ACTIVITY_RESUMED -> return UsageEventKind.FOREGROUND
-        UsageEvents.Event.ACTIVITY_PAUSED,
-        UsageEvents.Event.ACTIVITY_STOPPED -> return UsageEventKind.BACKGROUND
+        // Do not map ACTIVITY_STOPPED to BACKGROUND: when switching screens inside an app, the
+        // previous activity emits ACTIVITY_STOPPED after the new activity already resumed.
+        UsageEvents.Event.ACTIVITY_PAUSED -> return UsageEventKind.BACKGROUND
         UsageEvents.Event.DEVICE_SHUTDOWN -> return UsageEventKind.SHUTDOWN
       }
     }

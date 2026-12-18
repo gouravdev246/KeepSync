@@ -1,5 +1,9 @@
 import type { Request, Response } from 'express';
-import type { RegisterDeviceRequest, UpdateDeviceRequest } from '@togethertrack/shared-types';
+import type {
+  RegisterDeviceRequest,
+  UpdateDeviceBatteryRequest,
+  UpdateDeviceRequest,
+} from '@togethertrack/shared-types';
 import { getAuthUser, getRouteParam } from '../lib/requestContext.js';
 import { sendSuccess } from '../lib/response.js';
 import type { DeviceService } from '../services/device.service.js';
@@ -41,6 +45,16 @@ export class DeviceController {
       getRouteParam(req, 'deviceId'),
       authUser.userId,
       req.body as UpdateDeviceRequest,
+    );
+    sendSuccess(res, 200, { device });
+  };
+
+  updateBattery = async (req: Request, res: Response): Promise<void> => {
+    const authUser = getAuthUser(res);
+    const device = await this.deviceService.updateDeviceBattery(
+      getRouteParam(req, 'deviceId'),
+      authUser.userId,
+      req.body as UpdateDeviceBatteryRequest,
     );
     sendSuccess(res, 200, { device });
   };

@@ -12,6 +12,7 @@ object UsageSessionAggregator {
 
   private const val DEFAULT_MAX_APPS = 100
   private const val MILLIS_PER_MINUTE = 60_000.0
+  private const val DEFAULT_CLASS_KEY = "__default__"
 
   fun aggregate(
     events: List<UsageEventSample>,
@@ -27,39 +28,62 @@ object UsageSessionAggregator {
     val windowEvents =
       events
         .asSequence()
-        .filter { it.timestampMs in startTimeMs..endTimeMs }
+        .filter { it.timestampMs in 0L..endTimeMs }
         .sortedBy { it.timestampMs }
         .toList()
 
-    val activeSessions = LinkedHashMap<String, Long>()
+    val activeClassesByPkg = LinkedHashMap<String, MutableSet<String>>()
+    val packageStartByPkg = LinkedHashMap<String, Long>()
     val durationByPackage = LinkedHashMap<String, Long>()
     var sawClosingWithoutOpen = false
 
-    fun flushAllActiveSessions(closeTimestampMs: Long) {
-      for ((pkg, openAtMs) in activeSessions) {
-        if (closeTimestampMs > openAtMs) {
-          durationByPackage[pkg] = (durationByPackage[pkg] ?: 0L) + (closeTimestampMs - openAtMs)
-        }
+    fun recordDuration(pkg: String, openAtMs: Long, closeAtMs: Long) {
+      val clampedStart = maxOf(openAtMs, startTimeMs)
+      if (closeAtMs > clampedStart) {
+        durationByPackage[pkg] = (durationByPackage[pkg] ?: 0L) + (closeAtMs - clampedStart)
       }
-      activeSessions.clear()
+    }
+
+    fun flushAllActiveSessions(closeTimestampMs: Long) {
+      for ((pkg, openAtMs) in packageStartByPkg) {
+        recordDuration(pkg, openAtMs, closeTimestampMs)
+      }
+      packageStartByPkg.clear()
+      activeClassesByPkg.clear()
     }
 
     for (sample in windowEvents) {
       val pkg = sample.packageName.trim()
+      val clsKey = sample.className.trim().ifEmpty { DEFAULT_CLASS_KEY }
       when (sample.kind) {
         UsageEventKind.FOREGROUND -> {
-          if (pkg.isNotEmpty() && !activeSessions.containsKey(pkg)) {
-            activeSessions[pkg] = sample.timestampMs
+          if (pkg.isEmpty()) continue
+          val classes = activeClassesByPkg.getOrPut(pkg) { LinkedHashSet() }
+          classes.add(clsKey)
+          if (!packageStartByPkg.containsKey(pkg)) {
+            packageStartByPkg[pkg] = sample.timestampMs
           }
         }
         UsageEventKind.BACKGROUND -> {
           if (pkg.isEmpty()) continue
-          val openAtMs = activeSessions.remove(pkg)
-          if (openAtMs == null) {
-            sawClosingWithoutOpen = true
-          } else if (sample.timestampMs > openAtMs) {
-            durationByPackage[pkg] =
-              (durationByPackage[pkg] ?: 0L) + (sample.timestampMs - openAtMs)
+          val classes = activeClassesByPkg[pkg]
+          if (classes == null || classes.isEmpty()) {
+            if (sample.timestampMs >= startTimeMs) {
+              sawClosingWithoutOpen = true
+            }
+            continue
+          }
+
+          val removed = classes.remove(clsKey)
+          if (!removed && sample.className.isBlank()) {
+            classes.clear()
+          }
+          if (classes.isEmpty()) {
+            activeClassesByPkg.remove(pkg)
+            val openAtMs = packageStartByPkg.remove(pkg)
+            if (openAtMs != null) {
+              recordDuration(pkg, openAtMs, sample.timestampMs)
+            }
           }
         }
         UsageEventKind.SCREEN_OFF,

@@ -10,6 +10,9 @@ export interface DeviceSummary {
   enabledScopes: readonly ShareScope[];
   usageRetentionDays?: number;
   locationRetentionDays?: number;
+  batteryLevel?: number | null;
+  batteryCharging?: boolean | null;
+  batteryUpdatedAt?: string | null;
   lastSeenAt: string | null;
   createdAt: string;
   unlinkedAt: string | null;
@@ -76,6 +79,11 @@ export interface UpdateDeviceRequest {
   enabledScopes?: readonly ShareScope[];
   usageRetentionDays?: number;
   locationRetentionDays?: number;
+}
+
+export interface UpdateDeviceBatteryRequest {
+  batteryLevel: number;
+  batteryCharging?: boolean;
 }
 
 export interface AcceptPairingRequest {

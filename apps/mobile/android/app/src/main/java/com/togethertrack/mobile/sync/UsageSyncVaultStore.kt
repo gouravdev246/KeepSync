@@ -23,6 +23,7 @@ data class SyncMetadataSnapshot(
 object UsageSyncVaultStore {
 
   private const val CREDS_FILE = "togethertrack_sync_creds.enc"
+  private const val AUTH_FILE = "togethertrack_auth_session.enc"
   private const val QUEUE_FILE = "togethertrack_usage_queue.enc"
   private const val META_FILE = "togethertrack_sync_meta.enc"
 
@@ -30,13 +31,60 @@ object UsageSyncVaultStore {
 
   fun saveCredentials(context: Context, credentials: SyncSessionCredentials) {
     synchronized(storeLock) {
+      val trimmedUrl = credentials.apiBaseUrl.trimEnd('/')
       val json =
         JSONObject()
-          .put("apiBaseUrl", credentials.apiBaseUrl.trimEnd('/'))
+          .put("apiBaseUrl", trimmedUrl)
           .put("deviceId", credentials.deviceId)
           .put("accessToken", credentials.accessToken)
           .put("refreshToken", credentials.refreshToken)
-      SecureSyncVault.writeEncryptedUtf8(context, CREDS_FILE, json.toString())
+      val payload = json.toString()
+      SecureSyncVault.writeEncryptedUtf8(context, AUTH_FILE, payload)
+      if (credentials.deviceId.isNotBlank()) {
+        SecureSyncVault.writeEncryptedUtf8(context, CREDS_FILE, payload)
+      }
+    }
+  }
+
+  fun saveAccountSession(context: Context, session: SyncSessionCredentials) {
+    synchronized(storeLock) {
+      val trimmedUrl = session.apiBaseUrl.trimEnd('/')
+      val json =
+        JSONObject()
+          .put("apiBaseUrl", trimmedUrl)
+          .put("deviceId", session.deviceId.trim())
+          .put("accessToken", session.accessToken)
+          .put("refreshToken", session.refreshToken)
+      val payload = json.toString()
+      SecureSyncVault.writeEncryptedUtf8(context, AUTH_FILE, payload)
+      // Keep active sync credentials updated when sync is already armed for a device.
+      if (session.deviceId.isNotBlank() && loadCredentials(context) != null) {
+        SecureSyncVault.writeEncryptedUtf8(context, CREDS_FILE, payload)
+      }
+    }
+  }
+
+  fun loadAccountSession(context: Context): SyncSessionCredentials? {
+    synchronized(storeLock) {
+      val active = loadCredentials(context)
+      if (active != null) {
+        return active
+      }
+      val raw = SecureSyncVault.readDecryptedUtf8(context, AUTH_FILE) ?: return null
+      return try {
+        val obj = JSONObject(raw)
+        val apiBaseUrl = obj.optString("apiBaseUrl", "").trim()
+        val deviceId = obj.optString("deviceId", "").trim()
+        val accessToken = obj.optString("accessToken", "").trim()
+        val refreshToken = obj.optString("refreshToken", "").trim()
+        if (apiBaseUrl.isEmpty() || accessToken.isEmpty() || refreshToken.isEmpty()) {
+          null
+        } else {
+          SyncSessionCredentials(apiBaseUrl, deviceId, accessToken, refreshToken)
+        }
+      } catch (_: JSONException) {
+        null
+      }
     }
   }
 
@@ -189,6 +237,15 @@ object UsageSyncVaultStore {
 
   fun clearAll(context: Context) {
     synchronized(storeLock) {
+      SecureSyncVault.deleteFile(context, CREDS_FILE)
+      SecureSyncVault.deleteFile(context, QUEUE_FILE)
+      SecureSyncVault.deleteFile(context, META_FILE)
+    }
+  }
+
+  fun clearAllIncludingAccount(context: Context) {
+    synchronized(storeLock) {
+      SecureSyncVault.deleteFile(context, AUTH_FILE)
       SecureSyncVault.deleteFile(context, CREDS_FILE)
       SecureSyncVault.deleteFile(context, QUEUE_FILE)
       SecureSyncVault.deleteFile(context, META_FILE)

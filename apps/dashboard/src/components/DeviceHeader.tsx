@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ArrowLeft, BarChart3, LayoutDashboard, MapPin, Settings, Smartphone } from 'lucide-react';
 import type { DeviceSummary } from '@togethertrack/shared-types';
-import { FreshnessBadge, ScopeBadge } from './StatusPrimitives';
+import { BatteryBadge, FreshnessBadge, ScopeBadge } from './StatusPrimitives';
 
 export interface DeviceHeaderProps {
   device: DeviceSummary;
@@ -65,6 +65,7 @@ export function DeviceHeader({ device, activeTab }: DeviceHeaderProps) {
           <div className="flex flex-wrap gap-2">
             <ScopeBadge scope="usage" enabled={scopes.includes('usage')} />
             <ScopeBadge scope="location" enabled={scopes.includes('location')} />
+            <BatteryBadge level={device.batteryLevel} charging={device.batteryCharging} />
           </div>
         </div>
 

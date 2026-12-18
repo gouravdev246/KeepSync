@@ -8,7 +8,7 @@ import { KeyRound, PauseCircle, PlusCircle, Search, Smartphone } from 'lucide-re
 import type { DeviceSummary, ShareScope } from '@togethertrack/shared-types';
 import { BffClientError, bffClient } from '@/lib/bffClient';
 import { filterDevices } from '@/lib/freshness';
-import { FreshnessBadge, ScopeBadge, StateNotice } from './StatusPrimitives';
+import { BatteryBadge, FreshnessBadge, ScopeBadge, StateNotice } from './StatusPrimitives';
 
 export interface DevicesWorkspaceProps {
   initialDevices: DeviceSummary[];
@@ -295,6 +295,9 @@ export function DevicesWorkspace({
                   <div className="flex flex-wrap gap-2">
                     <ScopeBadge scope="usage" enabled={scopes.includes('usage')} />
                     <ScopeBadge scope="location" enabled={scopes.includes('location')} />
+                    {!isPendingViewer && (
+                      <BatteryBadge level={device.batteryLevel} charging={device.batteryCharging} />
+                    )}
                   </div>
 
                   <FreshnessBadge timestamp={device.lastSeenAt} />

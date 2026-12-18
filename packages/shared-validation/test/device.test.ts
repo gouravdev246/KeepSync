@@ -3,6 +3,7 @@ import {
   acceptPairingRequestSchema,
   objectIdSchema,
   registerDeviceRequestSchema,
+  updateDeviceBatteryRequestSchema,
   updateDeviceRequestSchema,
   updateDeviceShareRequestSchema,
 } from '../src/index.js';
@@ -77,5 +78,20 @@ describe('device and pairing validation schemas', () => {
   it('validates 24-character hex ObjectIds', () => {
     expect(objectIdSchema.safeParse('65f1a2b3c4d5e6f7a8b9c0d1').success).toBe(true);
     expect(objectIdSchema.safeParse('not-an-object-id').success).toBe(false);
+  });
+
+  it('validates device battery upload payloads within 0..100 integers', () => {
+    expect(
+      updateDeviceBatteryRequestSchema.safeParse({ batteryLevel: 81, batteryCharging: true })
+        .success,
+    ).toBe(true);
+    expect(updateDeviceBatteryRequestSchema.safeParse({ batteryLevel: 0 }).success).toBe(true);
+    expect(updateDeviceBatteryRequestSchema.safeParse({ batteryLevel: 100 }).success).toBe(true);
+    expect(updateDeviceBatteryRequestSchema.safeParse({ batteryLevel: -1 }).success).toBe(false);
+    expect(updateDeviceBatteryRequestSchema.safeParse({ batteryLevel: 101 }).success).toBe(false);
+    expect(updateDeviceBatteryRequestSchema.safeParse({ batteryLevel: 50.5 }).success).toBe(false);
+    expect(
+      updateDeviceBatteryRequestSchema.safeParse({ batteryLevel: 50, extraField: true }).success,
+    ).toBe(false);
   });
 });
